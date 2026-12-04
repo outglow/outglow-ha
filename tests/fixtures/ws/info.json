@@ -5,6 +5,7 @@
     "version": "0.1.2",
     "entry_id": "01JOUTGLOWMOCKENTRY0000000",
     "status": "learning",
+    "hub": "z2m",
     "base_topic": "zigbee2mqtt",
     "units": "metric",
     "capabilities": {

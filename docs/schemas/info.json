@@ -4,12 +4,13 @@
   "title": "Info",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "entry_id", "status", "base_topic", "units", "capabilities"],
+  "required": ["version", "entry_id", "status", "hub", "base_topic", "units", "capabilities"],
   "properties": {
     "version": {"type": "string", "description": "Integration version"},
     "entry_id": {"type": "string", "description": "Config entry of the integration; what the panel keeps in the browser belongs to it"},
     "status": {"$ref": "frame.json#/$defs/Status"},
-    "base_topic": {"type": "string"},
+    "hub": {"enum": ["z2m", "zha"], "description": "Where the bulbs' reports come from: Zigbee2MQTT over MQTT or ZHA"},
+    "base_topic": {"type": ["string", "null"], "description": "Zigbee2MQTT's base topic; null with ZHA"},
     "units": {"enum": ["metric", "imperial"], "description": "Length units of the Home Assistant configuration; the plan is always in metres"},
     "capabilities": {
       "type": "object",
@@ -18,7 +19,7 @@
       "properties": {
         "has_persons": {"type": "boolean"},
         "has_ble": {"type": "boolean"},
-        "z2m_version": {"type": ["string", "null"]}
+        "z2m_version": {"type": ["string", "null"], "description": "Zigbee2MQTT's version; null with ZHA or before the bridge answered"}
       }
     }
   }

@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Outglow",
+        "description": "Gdzie są twoje żarówki Outglow?",
+        "menu_options": {
+          "z2m": "Zigbee2MQTT (przez MQTT)",
+          "zha": "ZHA (Zigbee Home Automation)"
+        }
+      },
+      "z2m": {
         "title": "Zigbee2MQTT",
         "description": "Outglow czyta raporty ruchu żarówek Outglow z Zigbee2MQTT przez MQTT. Nic nie jest zapisywane do żarówek.",
         "data": {
@@ -18,6 +26,10 @@
       "no_bridge": {
         "title": "Zigbee2MQTT nie odpowiedział na {topic}",
         "description": "Przez kilka sekund nic nie przyszło na {topic}/bridge/devices. Sprawdź temat bazowy i czy Zigbee2MQTT działa. Outglow można dodać i tak; zacznie działać, gdy mostek się pojawi.\n\nBez raportów aktywności (opcja urządzenia motion_activity_rate > 0) Outglow widzi tylko bity ruchu żarówek. Outglow tego nie zmienia: ustaw to w Zigbee2MQTT, jeśli chcesz. Śledzenie ruchu pokazuje, kiedy ktoś porusza się w którym pokoju: powiedz o tym domownikom."
+      },
+      "zha_summary": {
+        "title": "Żarówki Outglow",
+        "description": "ZHA działa. Znaleziono {bulbs} żarówek Outglow; wykrywanie włączone w {sensing}; raporty aktywności włączone w {reporting}.\n\nBez raportów aktywności Outglow widzi tylko bity ruchu żarówek. Outglow tego nie zmienia: z quirkiem Outglow ustaw Motion activity reports (advanced) na stronie urządzenia żarówki; żarówka zapomina to ustawienie po utracie zasilania. Śledzenie ruchu pokazuje, kiedy ktoś porusza się w którym pokoju: powiedz o tym domownikom."
       }
     },
     "error": {
@@ -26,7 +38,8 @@
     "abort": {
       "already_configured": "Outglow jest już skonfigurowany dla tego tematu",
       "single_instance_allowed": "Outglow jest już skonfigurowany",
-      "mqtt_missing": "Najpierw skonfiguruj integrację MQTT"
+      "hub_missing": "Najpierw skonfiguruj Zigbee2MQTT (z integracją MQTT) albo ZHA",
+      "zha_not_ready": "ZHA jeszcze nie działa: spróbuj ponownie, gdy wystartuje"
     }
   },
   "options": {
@@ -224,7 +237,7 @@
       "fields": {
         "bulb": {
           "name": "Żarówka",
-          "description": "Adres IEEE albo nazwa w Zigbee2MQTT"
+          "description": "Adres IEEE albo nazwa żarówki"
         },
         "setting": {
           "name": "Ustawienie",
@@ -341,6 +354,22 @@
     "session_rates_waiting": {
       "title": "Nie przywrócono częstości raportów po sesji",
       "description": "Outglow podniosło częstość raportów {count} żarówek na sesję uczenia i od ponad {minutes} minut czeka, aż Zigbee2MQTT potwierdzi przywróconą częstość: {bulbs}. Wysyła ją ponownie za każdym razem, gdy Home Assistant połączy się z brokerem MQTT albo Zigbee2MQTT wróci do sieci. Sprawdź, czy Zigbee2MQTT działa i jest osiągalne, albo ustaw motion_activity_rate tych żarówek w Zigbee2MQTT."
+    },
+    "zha_offline": {
+      "title": "ZHA nie działa",
+      "description": "Outglow czyta żarówki przez ZHA, które teraz nie działa; wykrywanie czeka."
+    },
+    "no_activity_reports_zha": {
+      "title": "Brak raportów aktywności z {bulb}",
+      "description": "{bulb} wykrywa ruch, ale od doby nie wysłała raportów aktywności. Z quirkiem Outglow ustaw Motion activity reports (advanced) na stronie jej urządzenia; żarówka zapomina to ustawienie po utracie zasilania."
+    },
+    "session_rates_waiting_zha": {
+      "title": "Nie przywrócono częstości raportów po sesji",
+      "description": "Outglow podniosło częstość raportów {count} żarówek na sesję uczenia i od ponad {minutes} minut próbuje ją przywrócić: {bulbs}. Zapisuje ją ponownie co 30 s, aż żarówka potwierdzi. Sprawdź, czy żarówki mają zasilanie i są osiągalne w ZHA, albo wyłącz je i włącz: po utracie zasilania żarówka zapomina tę częstość."
+    },
+    "rates_not_restored_zha": {
+      "title": "Nie przywrócono częstości raportów",
+      "description": "Outglow usunięto albo wyłączono, zanim przywróciło częstość raportów {count} żarówek, więc mogą nadal raportować z częstością podniesioną na sesję: {bulbs}. Home Assistant przywraca każdą z nich przez ZHA, gdy odpowie, i tylko jeśli nadal ma częstość podniesioną (zmienionej ręcznie nie rusza). Nieudana próba jest ponawiana coraz rzadziej, teraz co {retry} min, najrzadziej co 30 min. Wyłączenie i włączenie żarówki też to kończy: po utracie zasilania żarówka zapomina tę częstość."
     }
   }
 }

@@ -26,7 +26,7 @@ from .engine.defaults import EMPTY_ADVICE_H, EMPTY_MARGIN_S, SOFT_EMPTY_WEIGHT
 from .engine.topology import bulb_room
 from .engine.types import Frame, Json, Label, Mode, Plan, Record, Settings
 from .errors import OutglowError
-from .z2m import async_restore_raised, follow_reconnect
+from .z2m import async_restore_raised
 
 if TYPE_CHECKING:
     from .coordinator import OutglowCoordinator
@@ -475,7 +475,7 @@ class SessionManager:
     @callback
     def follow(self) -> None:
         if self._unsub_reconnect is None:
-            self._unsub_reconnect = follow_reconnect(self._c.hass, lambda: (self._sent,), self._reconnected)
+            self._unsub_reconnect = self._c.source.follow_reconnect(lambda: (self._sent,), self._reconnected)
 
     @callback
     def _reconnected(self) -> None:

@@ -12,16 +12,17 @@ from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import leftover, repairs
+from . import leftover, repairs, zha
 from .const import (
     CARDS_FILE,
-    CONF_BASE_TOPIC,
+    CONF_HUB,
     CONF_LOG_LEVEL,
     DATA_DIR,
     DEFAULT_LOG_LEVEL,
     DOMAIN,
     FRONTEND_DIR,
     HISTORY_FILE,
+    HUB_ZHA,
     PANEL_ELEMENT,
     PANEL_FILE,
     PANEL_ICON,
@@ -63,7 +64,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: OutglowConfigEntry) -> bool:
     logging.getLogger(__package__).setLevel(LEVELS.get(entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL), 30))
-    if not await mqtt.async_wait_for_mqtt_client(hass):
+    if entry.data.get(CONF_HUB) == HUB_ZHA:
+        if not zha.ready(hass):
+            raise ConfigEntryNotReady("ZHA is not running yet")
+    elif not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady("MQTT is not available yet")
     coordinator = OutglowCoordinator(hass, entry)
     forwarded = False
@@ -117,7 +121,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: OutglowConfigEntry) -> 
     store = OutglowStore(hass)
     restore = (await store.async_load_runtime()).get("rate_restore")
     rates = {str(ieee): stored_rate(rate) for ieee, rate in (restore.items() if isinstance(restore, dict) else ())}
-    if rates and not await leftover.async_keep(hass, entry.data[CONF_BASE_TOPIC], rates):
+    if rates and not await leftover.async_keep(hass, leftover.leftover_key(entry.data), rates):
         _LOGGER.warning("Outglow was removed before every activity rate was restored; it keeps trying")
     await store.async_remove()
     await hass.async_add_executor_job(_remove_history, Path(hass.config.path(DATA_DIR)))

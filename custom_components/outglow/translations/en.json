@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Outglow",
+        "description": "Where do your Outglow bulbs live?",
+        "menu_options": {
+          "z2m": "Zigbee2MQTT (over MQTT)",
+          "zha": "ZHA (Zigbee Home Automation)"
+        }
+      },
+      "z2m": {
         "title": "Zigbee2MQTT",
         "description": "Outglow reads the motion reports of Outglow bulbs from Zigbee2MQTT over MQTT. Nothing is written to the bulbs.",
         "data": {
@@ -18,6 +26,10 @@
       "no_bridge": {
         "title": "Zigbee2MQTT did not answer on {topic}",
         "description": "Nothing came from {topic}/bridge/devices within a few seconds. Check the base topic and that Zigbee2MQTT is running. You can add Outglow anyway; it starts working when the bridge appears.\n\nWithout activity reports (the device option motion_activity_rate above 0) Outglow sees only the bulbs' motion bits. Outglow does not change it for you: set it in Zigbee2MQTT if you want it. Motion tracking shows when someone moves in which room: tell the people you live with."
+      },
+      "zha_summary": {
+        "title": "Outglow bulbs",
+        "description": "ZHA is running. Found {bulbs} Outglow bulbs; motion sensing is on in {sensing}; activity reports are on in {reporting}.\n\nWithout activity reports Outglow sees only the bulbs' motion bits. Outglow does not change them for you: with the Outglow quirk set Motion activity reports (advanced) on the bulb's device page; the bulb forgets it when it loses power. Motion tracking shows when someone moves in which room: tell the people you live with."
       }
     },
     "error": {
@@ -26,7 +38,8 @@
     "abort": {
       "already_configured": "Outglow is already set up for this topic",
       "single_instance_allowed": "Outglow is already set up",
-      "mqtt_missing": "Set up the MQTT integration first"
+      "hub_missing": "Set up Zigbee2MQTT (with the MQTT integration) or ZHA first",
+      "zha_not_ready": "ZHA is not running yet: try again once it has started"
     }
   },
   "options": {
@@ -224,7 +237,7 @@
       "fields": {
         "bulb": {
           "name": "Bulb",
-          "description": "IEEE address or Zigbee2MQTT name"
+          "description": "IEEE address or the bulb's name"
         },
         "setting": {
           "name": "Setting",
@@ -341,6 +354,22 @@
     "session_rates_waiting": {
       "title": "Activity rates not restored after a session",
       "description": "Outglow raised the activity rate of {count} bulbs for a learning session and has been waiting more than {minutes} minutes for Zigbee2MQTT to confirm the restored rate: {bulbs}. It sends the rate again whenever Home Assistant reconnects to the MQTT broker or Zigbee2MQTT comes back online. Check that Zigbee2MQTT is running and reachable, or set motion_activity_rate for these bulbs in Zigbee2MQTT."
+    },
+    "zha_offline": {
+      "title": "ZHA is not running",
+      "description": "Outglow reads the bulbs through ZHA, which is not running now; motion sensing waits."
+    },
+    "no_activity_reports_zha": {
+      "title": "No activity reports from {bulb}",
+      "description": "{bulb} senses motion but sent no activity reports for a day. With the Outglow quirk set Motion activity reports (advanced) on its device page; the bulb forgets it when it loses power."
+    },
+    "session_rates_waiting_zha": {
+      "title": "Activity rates not restored after a session",
+      "description": "Outglow raised the activity rate of {count} bulbs for a learning session and has been trying for more than {minutes} minutes to restore it: {bulbs}. It writes the rate again every 30 s until the bulb confirms it. Check that the bulbs are powered and reachable in ZHA, or switch them off and on: a bulb forgets the rate when it loses power."
+    },
+    "rates_not_restored_zha": {
+      "title": "Activity rates not restored",
+      "description": "Outglow was removed or disabled before it could restore the activity rate of {count} bulbs, so they may still report at the raised session rate: {bulbs}. Home Assistant restores each of them through ZHA once it answers, and only while it is still at the raised rate (a rate you changed is left as it is). A failed attempt is repeated less often each time, now every {retry} min, at most every 30 min. Switching a bulb off and on also ends it: a bulb forgets the rate when it loses power."
     }
   }
 }

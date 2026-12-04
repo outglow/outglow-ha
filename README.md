@@ -337,7 +337,7 @@ Room entities use the room id from the plan in place of `<room>`.
 | `outglow.stop_session` | Stop the running learning session. | — |
 | `outglow.export_recording` | Write a JSONL recording to /config/outglow/exports. It shows who was in which room and when. | `start` (datetime, required): From<br>`end` (datetime, required): Until<br>`include_raw` (boolean, default `true`): The bulbs' reports, not only labels |
 | `outglow.reset_learning` | Return the model to its priors; a snapshot is taken first. | `room` (text): Not supported yet |
-| `outglow.write_bulb_setting` | Change a motion sensing setting in a bulb. A sensitivity overwrites every line of the bulb and clears its calibration. | `bulb` (text, required): IEEE address or Zigbee2MQTT name<br>`setting` (`sensing` / `sensitivity` / `probes` / `auto_calibration` / `self_tuning` / `calibrate`, required): Which setting<br>`value` (object, required): New value<br>`confirm` (boolean, required): Must be true |
+| `outglow.write_bulb_setting` | Change a motion sensing setting in a bulb. A sensitivity overwrites every line of the bulb and clears its calibration. | `bulb` (text, required): IEEE address or the bulb's name<br>`setting` (`sensing` / `sensitivity` / `probes` / `auto_calibration` / `self_tuning` / `calibrate`, required): Which setting<br>`value` (object, required): New value<br>`confirm` (boolean, required): Must be true |
 <!-- /generated:services -->
 
 `outglow.export_recording` writes a file that shows who was in which room and when; keep it to yourself.

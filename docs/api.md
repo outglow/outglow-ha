@@ -467,7 +467,8 @@ Same as the outglow.feedback service: a correction from the history view
 | `version` | `string` | yes | Integration version |
 | `entry_id` | `string` | yes | Config entry of the integration; what the panel keeps in the browser belongs to it |
 | `status` | `Status` | yes |  |
-| `base_topic` | `string` | yes |  |
+| `hub` | `"z2m" \| "zha"` | yes | Where the bulbs' reports come from: Zigbee2MQTT over MQTT or ZHA |
+| `base_topic` | `string \| null` | yes | Zigbee2MQTT's base topic; null with ZHA |
 | `units` | `"metric" \| "imperial"` | yes | Length units of the Home Assistant configuration; the plan is always in metres |
 | `capabilities` | `{ has_persons: boolean; has_ble: boolean; z2m_version: string \| null; }` | yes |  |
 

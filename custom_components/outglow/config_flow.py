@@ -7,18 +7,22 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from . import zha
 from .const import (
     BRIDGE_WAIT_S,
     CONF_BASE_TOPIC,
+    CONF_HUB,
     CONF_LOG_LEVEL,
     DEFAULT_BASE_TOPIC,
     DEFAULT_LOG_LEVEL,
     DOMAIN,
+    HUB_Z2M,
+    HUB_ZHA,
     LOG_LEVELS,
     STATE_WAIT_S,
 )
 from .mqtt_source import loads_finite
-from .z2m import Z2MDevices
+from .z2m import Devices
 
 
 class OutglowConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -34,8 +38,33 @@ class OutglowConfigFlow(ConfigFlow, domain=DOMAIN):
         return OutglowOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if not self.hass.config_entries.async_entries("mqtt"):
-            return self.async_abort(reason="mqtt_missing")
+        hubs = [
+            hub
+            for hub, domain in ((HUB_Z2M, "mqtt"), (HUB_ZHA, zha.DOMAIN_ZHA))
+            if self.hass.config_entries.async_entries(domain)
+        ]
+        if not hubs:
+            return self.async_abort(reason="hub_missing")
+        if len(hubs) == 1:
+            return await (self.async_step_zha() if hubs[0] == HUB_ZHA else self.async_step_z2m())
+        return self.async_show_menu(step_id="user", menu_options=hubs)
+
+    async def async_step_zha(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        await self.async_set_unique_id(HUB_ZHA)
+        self._abort_if_unique_id_configured()
+        if not zha.ready(self.hass):
+            return self.async_abort(reason="zha_not_ready")
+        self._found = await zha.async_probe(self.hass, STATE_WAIT_S)
+        return await self.async_step_zha_summary()
+
+    async def async_step_zha_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="Outglow", data={CONF_HUB: HUB_ZHA})
+        return self.async_show_form(
+            step_id="zha_summary", data_schema=probatio.Schema({}), description_placeholders=self._found
+        )
+
+    async def async_step_z2m(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             topic = str(user_input[CONF_BASE_TOPIC]).strip().strip("/")
@@ -47,10 +76,10 @@ class OutglowConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_summary()
             errors[CONF_BASE_TOPIC] = "invalid_topic"
         schema = probatio.Schema({probatio.Required(CONF_BASE_TOPIC, default=DEFAULT_BASE_TOPIC): str})
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="z2m", data_schema=schema, errors=errors)
 
     async def _async_probe(self, topic: str) -> dict[str, str]:
-        devices = Z2MDevices()
+        devices = Devices()
         seen = asyncio.Event()
         info = asyncio.Event()
         done = asyncio.Event()
@@ -120,7 +149,7 @@ class OutglowConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_summary(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="Outglow", data={CONF_BASE_TOPIC: self._topic})
+            return self.async_create_entry(title="Outglow", data={CONF_HUB: HUB_Z2M, CONF_BASE_TOPIC: self._topic})
         return self.async_show_form(
             step_id="summary" if self._found.get("bridge") == "yes" else "no_bridge",
             data_schema=probatio.Schema({}),

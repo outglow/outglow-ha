@@ -28,8 +28,10 @@ from custom_components.outglow import config_flow
 from custom_components.outglow.const import (
     CARDS_FILE,
     CONF_BASE_TOPIC,
+    CONF_HUB,
     CONF_LOG_LEVEL,
     DOMAIN,
+    HUB_Z2M,
     PANEL_FILE,
     PANEL_URL_PATH,
     STATIC_URL,
@@ -37,6 +39,7 @@ from custom_components.outglow.const import (
 )
 from custom_components.outglow.coordinator import OutglowCoordinator
 from custom_components.outglow.engine import Engine
+from custom_components.outglow.mqtt_source import MqttSource
 from custom_components.outglow.session import SessionManager
 from custom_components.outglow.store import MODEL_KEY
 from tests.contract import validate
@@ -132,7 +135,7 @@ async def test_config_flow_creates_entry_once(
     assert placeholders["bridge"] == "no"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {CONF_BASE_TOPIC: "z2m"}
+    assert result["data"] == {CONF_HUB: HUB_Z2M, CONF_BASE_TOPIC: "z2m"}
     await hass.async_block_till_done()
     again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert again["type"] is FlowResultType.ABORT
@@ -176,10 +179,10 @@ async def test_options_flow_sets_log_level(hass: HomeAssistant, mqtt_mock: MqttM
     assert entry.state is ConfigEntryState.LOADED
 
 
-async def test_config_flow_needs_mqtt(hass: HomeAssistant) -> None:
+async def test_config_flow_needs_mqtt_or_zha(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "mqtt_missing"
+    assert result["reason"] == "hub_missing"
 
 
 async def test_built_frontend_is_served(
@@ -235,6 +238,7 @@ async def test_failed_setup_stops_everything_and_reload_runs_one_coordinator(
     await hass.async_block_till_done()
     assert _state(entry) is ConfigEntryState.SETUP_RETRY
     first = _Spy.created[0]
+    assert isinstance(first.source, MqttSource)
     assert first.source._unsub is None
     assert first._tick_unsub is None
     assert first._unsubs == []
