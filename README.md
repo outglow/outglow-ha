@@ -7,7 +7,7 @@
 [![CI](https://github.com/outglow/outglow-ha/actions/workflows/ci.yml/badge.svg)](https://github.com/outglow/outglow-ha/actions/workflows/ci.yml)
 
 **Room presence from your light bulbs.** This Home Assistant integration reads the motion reports of
-[Outglow](https://github.com/outglow/outglow) bulbs from Zigbee2MQTT and works out which room the movement is in. You draw
+[Outglow](https://github.com/outglow/outglow) bulbs from Zigbee2MQTT or ZHA and works out which room the movement is in. You draw
 your home once (or import it from a Valetudo vacuum map), teach it with a short walk through your rooms, and get an
 occupancy sensor for every room, plus a sidebar panel with a live motion map.
 
@@ -65,15 +65,22 @@ Zigbee bulbs. Bulbs with the original firmware cannot sense motion.
 
 ## What you need
 
-- **Home Assistant 2026.9** or newer with [HACS](https://hacs.xyz) and the **MQTT** integration connected to your broker.
-- **Zigbee2MQTT** with the Outglow external converter
-  ([`z2m/outglow.mjs`](https://github.com/outglow/outglow/tree/main/z2m)). ZHA is not supported.
-- **Bulbs running Outglow with motion sensing switched on** (`motion_sensing` in Zigbee2MQTT): at least two that hear
+- **Home Assistant 2026.9** or newer with [HACS](https://hacs.xyz).
+- **One of the two Zigbee hubs:**
+  - **Zigbee2MQTT** with the Outglow external converter
+    ([`z2m/outglow.mjs`](https://github.com/outglow/outglow/tree/main/z2m)), and the **MQTT** integration connected to
+    the same broker; or
+  - **ZHA** (Home Assistant's own Zigbee integration). Outglow reads the bulbs' reports through ZHA itself, so it works
+    without the quirk; the [Outglow quirk](https://github.com/outglow/outglow/tree/main/zha) adds the motion settings
+    to each bulb's device page (see [the install guide](https://outglow.github.io/install.html#zha-quirk)).
+- **Bulbs running Outglow with motion sensing switched on** (`motion_sensing` in Zigbee2MQTT, *Motion sensing* with
+  the ZHA quirk, or from the Outglow panel): at least two that hear
   each other, and more for several rooms. Radio paths through walls do much of the work, so one bulb per room is
   usually not enough on its own. A plan holds at most 40 rooms and 100 bulbs (see [Plan limits](#plan-limits)).
 - **Recommended: activity reports**, the Zigbee2MQTT device option `motion_activity_rate` above 0 (e.g. 2 per
-  second). Without them the integration only sees whether each bulb detected motion, not on which paths. They need an
-  Outglow firmware and converter that support them.
+  second), or *Motion activity reports (advanced)* on the bulb's device page with the ZHA quirk (the bulb forgets it
+  when it loses power; Zigbee2MQTT writes it again, ZHA does not). Without them the integration only sees whether
+  each bulb detected motion, not on which paths. They need an Outglow firmware and converter that support them.
 
 ## Installation
 
@@ -103,10 +110,16 @@ during the release. To install from source, run `npm --prefix frontend ci && npm
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=outglow)
 
-**Settings → Devices & services → Add integration → Outglow.** Confirm the Zigbee2MQTT base topic (normally
-`zigbee2mqtt`). The integration waits a few seconds for the bridge and then lists how many Outglow bulbs it found, in
-how many motion sensing is on and in how many activity reports are on. It does not change anything in Zigbee2MQTT.
-If the bridge does not answer you can still add it; it starts working when the bridge appears.
+**Settings → Devices & services → Add integration → Outglow.** With both MQTT and ZHA set up it first asks which hub
+your bulbs are in.
+
+- **Zigbee2MQTT:** confirm the base topic (normally `zigbee2mqtt`). The integration waits a few seconds for the bridge
+  and then lists how many Outglow bulbs it found, in how many motion sensing is on and in how many activity reports
+  are on. It does not change anything in Zigbee2MQTT. If the bridge does not answer you can still add it; it starts
+  working when the bridge appears.
+- **ZHA:** ZHA has to be running. The integration asks each Outglow bulb for its motion sensing and activity report
+  settings (one read per bulb) and shows the same counts. It reads the settings and the links of each bulb again when
+  the bulb comes back, and the links every 30 minutes while motion sensing is on; it writes nothing on its own.
 
 *Outglow* then appears in the sidebar (for administrators).
 
@@ -227,8 +240,8 @@ missing, such as a room without bulbs, a bulb outside every room or rooms that o
 Made for a phone: big buttons, the screen stays on, it vibrates and can speak when the step changes. The check at the
 start says what is missing (rooms, bulbs, motion sensing, activity reports). You can leave rooms out, choose how long
 the empty-home step is, and raise the activity reports to 4 per second for the session (off by default; this writes the
-`motion_activity_rate` option of every bulb in Zigbee2MQTT and is restored at the end or after 30 minutes, also after
-a restart). During a step the small map shows only which lines react, not what the model thinks, so it does not steer
+`motion_activity_rate` option of every bulb in Zigbee2MQTT, or the bulb's activity report rate through ZHA, and is
+restored at the end or after 30 minutes, also after a restart). During a step the small map shows only which lines react, not what the model thinks, so it does not steer
 where you walk. What you teach stays a proposal until you apply it on the summary.
 
 <p align="center">
@@ -345,7 +358,8 @@ Room entities use the room id from the plan in place of `<room>`.
 ## Settings reference
 
 Settings are stored by the integration and edited in the panel (**Settings**); the room entities above change the
-same values. The Zigbee2MQTT base topic and the log level are in the integration's options.
+same values. The hub (and the Zigbee2MQTT base topic) is fixed per entry; the log level is in the integration's
+options.
 
 <!-- generated:settings -->
 | Setting | Values | Default | Meaning |
@@ -404,7 +418,12 @@ in Zigbee2MQTT.
 [`outglow.mjs`](https://github.com/outglow/outglow/tree/main/z2m) as an external converter and restart Zigbee2MQTT.
 
 **No activity reports from a bulb.** Set the device option `motion_activity_rate` above 0 for that bulb in
-Zigbee2MQTT (device → Settings (specific)). Without reports the integration only sees the bulb's own motion bits.
+Zigbee2MQTT (device → Settings (specific)). With ZHA, enable *Motion activity reports (advanced)* on the bulb's device
+page (it needs the quirk) and set it; set it again after the bulb has been without power. Without reports the
+integration only sees the bulb's own motion bits.
+
+**A repair says ZHA is not running.** Outglow reads the bulbs through ZHA. Check *Settings → Devices & services →
+Zigbee Home Automation*; detection resumes by itself once ZHA is running again.
 
 **A room is never occupied / its occupancy is unavailable.** It is not covered: no pair of bulbs sees motion there.
 Rooms without bulbs are seen only by paths crossing them, and rules mode never switches them on. Put a bulb in the room
@@ -431,7 +450,7 @@ walls' kind, and consider bayes mode, which explains such paths with the room wh
 **Does it know who is where?** No. It sees movement, not people. With people entities on and exactly one person at
 home, *Motion room* adds that person as `likely_person`; nothing more.
 
-**Does it change my bulbs or Zigbee2MQTT?** Only when you confirm a change in the panel or call
+**Does it change my bulbs, Zigbee2MQTT or ZHA?** Only when you confirm a change in the panel or call
 `outglow.write_bulb_setting` with `confirm: true`, and when you tick *raise activity reports* in the wizard (restored
 afterwards).
 
@@ -452,7 +471,7 @@ afterwards).
 - Pets can trigger it, and movement next door can show up in a neighbouring room.
 - One bulb in a room is usually not enough; the quality depends on where the bulbs hang, on empty-home time and on
   learning.
-- One floor per plan. Only Zigbee2MQTT. Switching lights by itself (`auto_light`) is not in this version; use
+- One floor per plan. One hub per installation: Zigbee2MQTT or ZHA, not bulbs in both. Switching lights by itself (`auto_light`) is not in this version; use
   automations.
 - Motion sensing in the Outglow firmware is experimental, and this integration has been tested in one home so far.
 
