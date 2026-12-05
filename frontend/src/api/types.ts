@@ -220,7 +220,8 @@ export type Info = {
   version: string;
   entry_id: string;
   status: Status;
-  base_topic: string;
+  hub: "z2m" | "zha";
+  base_topic: string | null;
   units: "metric" | "imperial";
   capabilities: {
     has_persons: boolean;

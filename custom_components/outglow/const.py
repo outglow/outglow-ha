@@ -2,9 +2,13 @@ from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "outglow"
-VERSION: Final = "0.1.2"
+VERSION: Final = "0.2.0"
 
 CONF_BASE_TOPIC: Final = "base_topic"
+CONF_HUB: Final = "hub"
+HUB_Z2M: Final = "z2m"
+HUB_ZHA: Final = "zha"
+LEFTOVER_ZHA: Final = "#zha"
 CONF_LOG_LEVEL: Final = "log_level"
 DEFAULT_BASE_TOPIC: Final = "zigbee2mqtt"
 LOG_LEVELS: Final = ("debug", "info", "warning")

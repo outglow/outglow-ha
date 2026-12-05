@@ -323,7 +323,7 @@ describe("import", () => {
     expect(warningText("en", { code: "background_dropped", params: { limit_mb: 10 } })).toBe(
       "The map is too detailed for a background (over 10 MB); it is left out",
     );
-    expect(warningText("pl", { code: "unknown_bulb", params: { ieee: "0x09" } })).toBe("Żarówki 0x09 nie ma w Zigbee2MQTT");
+    expect(warningText("pl", { code: "unknown_bulb", params: { ieee: "0x09" } })).toBe("Żarówki 0x09 nie ma w sieci Zigbee");
     expect(warningText("en", { code: "dropped_field", params: { field: "z2m" } })).toBe("Ignored field z2m");
     expect(warningText("en", { code: "unknown_room", params: { name: "x" } })).toBe("Unknown room x");
     expect(warningText("pl", { code: "dropped_segment", params: { segment: "2", name: null, area_m2: 0.16 } })).toBe(

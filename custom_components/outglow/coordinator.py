@@ -25,6 +25,7 @@ from .const import (
     CALIBRATION_HOUR,
     CALIBRATION_MINUTE,
     CONF_BASE_TOPIC,
+    CONF_HUB,
     DATA_DIR,
     DERIVE_TRIES,
     DOMAIN,
@@ -35,6 +36,8 @@ from .const import (
     FEEDBACK_ON_BEFORE_S,
     HISTORY_FILE,
     HISTORY_FLUSH_S,
+    HUB_Z2M,
+    HUB_ZHA,
     LABEL_WEIGHTS,
     LIVE_MAX_HZ,
     MANUAL_LIGHT_AFTER_S,
@@ -71,13 +74,16 @@ from .engine.types import (
 )
 from .errors import OutglowError
 from .history import History
+from .hub import Hub
 from .learning import ModelBook, SnapshotReason
+from .leftover import leftover_key
 from .live import frame_delta
 from .mqtt_source import MqttSource
 from .plan_import import bulb_room, excess
 from .session import SessionManager
 from .store import OutglowStore
-from .z2m import BulbWriter, Z2MDevices
+from .z2m import BulbWriter, Devices
+from .zha import ZhaHub
 
 _LOGGER = logging.getLogger(__name__)
 TIMING_KEPT = 1000
@@ -99,13 +105,19 @@ class OutglowCoordinator:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self.base_topic: str = entry.data[CONF_BASE_TOPIC]
+        self.hub_kind: str = entry.data.get(CONF_HUB, HUB_Z2M)
+        self.base_topic: str | None = entry.data.get(CONF_BASE_TOPIC)
+        self.leftover_key = leftover_key(entry.data)
         self.clock: Callable[[], float] = CLOCK
         self.store = OutglowStore(hass)
-        self.devices = Z2MDevices()
-        self.writer = BulbWriter(hass, self.base_topic, self.devices, self._record_write)
+        self.devices = Devices()
         self.history = History(Path(hass.config.path(DATA_DIR, HISTORY_FILE)))
-        self.source = MqttSource(hass, self.base_topic, self.devices, self, self.now)
+        self.source: Hub = (
+            ZhaHub(hass, self.devices, self, self.now)
+            if self.hub_kind == HUB_ZHA
+            else MqttSource(hass, entry.data[CONF_BASE_TOPIC], self.devices, self, self.now)
+        )
+        self.writer = BulbWriter(self.source, self.devices, self._record_write)
         self.context_tracker = ContextTracker(hass, self._on_light, self._on_persons, self.now)
         self.house = HouseState()
         self.sessions = SessionManager(self)
@@ -179,12 +191,12 @@ class OutglowCoordinator:
         self._track_persons()
         self._remove_rooms(self._orphan_rooms() & set(self.plan.retired_rooms))
         self._sync_room_devices({})
-        left = await leftover.async_peek(self.hass, self.base_topic)
+        left = await leftover.async_peek(self.hass, self.leftover_key)
         if left:
             self.sessions.rate_restore = {**self.sessions.rate_restore, **left}
             await self.async_save_runtime()
-            await leftover.async_forget(self.hass, self.base_topic)
-        await leftover.async_forget(self.hass, self.base_topic, others=True)
+            await leftover.async_forget(self.hass, self.leftover_key)
+        await leftover.async_forget(self.hass, self.leftover_key, others=True)
         self.sessions.follow()
         await self.sessions.async_resume(carry_on)
         repairs.update(self)
@@ -218,7 +230,7 @@ class OutglowCoordinator:
         if await self.sessions.async_restore_rates(retry=False):
             return
         left, self.sessions.rate_restore = self.sessions.rate_restore, {}
-        await leftover.async_keep(self.hass, self.base_topic, left)
+        await leftover.async_keep(self.hass, self.leftover_key, left)
         await self.async_save_runtime()
 
     async def _async_on_stop(self, _event: Event) -> None:
@@ -414,7 +426,7 @@ class OutglowCoordinator:
         lights: dict[str, str] = {}
         areas: dict[str, str | None] = {}
         for bulb in self.devices.bulbs():
-            found = dev_reg.async_get_devices(identifiers={("mqtt", f"zigbee2mqtt_{bulb.ieee}")})
+            found = dev_reg.async_get_devices(identifiers=self.source.identifiers(bulb.ieee))
             if not found:
                 continue
             device = found[0]

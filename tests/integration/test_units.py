@@ -32,7 +32,7 @@ from custom_components.outglow.session import (
     predicted,
     summarise,
 )
-from custom_components.outglow.z2m import Z2MDevices, check_value, effects
+from custom_components.outglow.z2m import Devices, check_value, effects
 from tests.integration.common import BULBS, bulb_state, devices_payload
 
 FULL = {
@@ -127,7 +127,7 @@ def test_import_warns_about_a_bulb_pinned_to_a_room_it_does_not_stand_in() -> No
 
 
 def test_effects_for_each_setting() -> None:
-    devices = Z2MDevices()
+    devices = Devices()
     devices.update_devices(devices_payload(), 0.0)
     device = devices.get("0x0000000000000001")
     assert device is not None
@@ -277,6 +277,7 @@ def test_recommendation_repairs_name_the_room_and_mention_rules_only_for_rules()
     devices = SimpleNamespace(output="json", bridge_online=True, bulbs=list, devices_seen=None)
     c = SimpleNamespace(
         now=lambda: 0.0,
+        hub_kind="z2m",
         devices=devices,
         panel_conflict=False,
         plan_copy=None,

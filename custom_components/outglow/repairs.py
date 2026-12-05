@@ -10,6 +10,7 @@ from .const import (
     ACTIVITY_MISSING_S,
     CONVERTER_GRACE_S,
     DOMAIN,
+    HUB_ZHA,
     ISSUE_RATES_LEFT,
     ISSUE_SESSION_RATES,
     PANEL_URL_PATH,
@@ -33,28 +34,31 @@ def wanted(c: OutglowCoordinator) -> dict[str, tuple[str, dict[str, str]]]:
     if c.plan_copy is not None:
         out[PLAN_UNREADABLE] = (PLAN_UNREADABLE, {"path": c.plan_copy})
     if devices.output == "attribute":
-        out["output_attribute"] = ("output_attribute", {"base_topic": c.base_topic})
+        out["output_attribute"] = ("output_attribute", {"base_topic": str(c.base_topic)})
     restore = c.sessions.rate_restore
     if c.sessions.rates_overdue and restore:
         out[ISSUE_SESSION_RATES] = (
-            ISSUE_SESSION_RATES,
+            f"{ISSUE_SESSION_RATES}_zha" if c.hub_kind == HUB_ZHA else ISSUE_SESSION_RATES,
             {
                 "count": str(len(restore)),
                 "bulbs": ", ".join(sorted(restore)),
                 "minutes": f"{SESSION_RATES_REPAIR_S / 60:g}",
             },
         )
+    zha = c.hub_kind == HUB_ZHA
     if devices.bridge_online is False:
-        out["bridge_offline"] = ("bridge_offline", {"base_topic": c.base_topic})
+        out["bridge_offline"] = ("zha_offline", {}) if zha else ("bridge_offline", {"base_topic": str(c.base_topic)})
     bulbs = devices.bulbs()
     seen = devices.devices_seen
-    if bulbs and not any(d.sensing_capable for d in bulbs) and seen is not None and now - seen >= CONVERTER_GRACE_S:
+    converter = not zha and seen is not None and now - seen >= CONVERTER_GRACE_S
+    if bulbs and converter and not any(d.sensing_capable for d in bulbs):
         out["no_converter"] = ("no_converter", {"bulbs": str(len(bulbs))})
     if now - c.started >= ACTIVITY_MISSING_S:
         for device in bulbs:
             last = c.last_activity.get(device.ieee)
             if devices.sensing(device) and (last is None or now - last >= ACTIVITY_MISSING_S):
-                out[f"no_activity_reports_{device.ieee}"] = ("no_activity_reports", {"bulb": device.name})
+                key = "no_activity_reports_zha" if zha else "no_activity_reports"
+                out[f"no_activity_reports_{device.ieee}"] = (key, {"bulb": device.name})
     if c.plan_problem is not None:
         out["plan_too_large"] = ("plan_too_large", {"problem": c.plan_problem})
     elif c.plan.rooms:

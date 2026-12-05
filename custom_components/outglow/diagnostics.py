@@ -68,6 +68,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Outglow
     settings = c.settings_json()
     frame = to_json(c.frame) if c.frame is not None else None
     data = {
+        "hub": c.hub_kind,
         "base_topic": c.base_topic,
         "z2m": {
             "version": c.devices.version,

@@ -2,7 +2,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
 from homeassistant.components import mqtt
@@ -10,7 +10,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 
 from .engine.source import SourceClassifier
 from .engine.types import LightState, LinkReading, Observation
-from .z2m import Z2MDevices
+from .z2m import Z2M_KEYS, BulbValue, Device, Devices, Setting, async_publish_activity_rate, follow_reconnect, z2m_value
 
 _LOGGER = logging.getLogger(__name__)
 IEEE = re.compile(r"^0x[0-9a-f]{16}$")
@@ -125,16 +125,19 @@ def parse_online(payload: str) -> bool | None:
 
 
 class MqttSource:
+    kind = "z2m"
+
     def __init__(
         self,
         hass: HomeAssistant,
         base_topic: str,
-        devices: Z2MDevices,
+        devices: Devices,
         sink: ObservationSink,
         clock: Callable[[], float],
     ) -> None:
         self._hass = hass
         self._base = base_topic
+        self.devices = devices
         self._devices = devices
         self._sink = sink
         self._clock = clock
@@ -154,6 +157,21 @@ class MqttSource:
     def flush(self, t: float) -> None:
         for obs in self.classifier.expire(t):
             self._sink.observe(obs)
+
+    async def async_write(self, device: Device, setting: Setting, value: BulbValue) -> None:
+        payload = {Z2M_KEYS[setting]: z2m_value(setting, value)}
+        await mqtt.async_publish(
+            self._hass, f"{self._base}/{device.name}/set", json.dumps(payload, separators=(",", ":"))
+        )
+
+    async def async_activity_rate(self, ieee: str, rate: float) -> None:
+        await async_publish_activity_rate(self._hass, self._base, ieee, rate)
+
+    def identifiers(self, ieee: str) -> set[tuple[str, str]]:
+        return {("mqtt", f"zigbee2mqtt_{ieee}")}
+
+    def follow_reconnect(self, sent: Callable[[], Iterable[set[str]]], retry: Callable[[], None]) -> CALLBACK_TYPE:
+        return follow_reconnect(self._hass, sent, retry)
 
     @callback
     def _on_message(self, msg: mqtt.ReceiveMessage) -> None:

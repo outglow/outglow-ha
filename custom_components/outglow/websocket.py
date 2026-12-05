@@ -204,6 +204,7 @@ async def ws_info(hass: HomeAssistant, c: OutglowCoordinator, msg: dict[str, Any
         "version": VERSION,
         "entry_id": c.entry.entry_id,
         "status": status,
+        "hub": c.hub_kind,
         "base_topic": c.base_topic,
         "units": "metric" if hass.config.units is METRIC_SYSTEM else "imperial",
         "capabilities": {

@@ -4,7 +4,7 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.components import mqtt
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -12,6 +12,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import OUTGLOW_MODELS, SESSION_RATE, TOKEN_TTL_S
 from .errors import OutglowError
+
+if TYPE_CHECKING:
+    from .hub import Hub
 
 _LOGGER = logging.getLogger(__name__)
 IEEE = re.compile(r"^0x[0-9a-f]{16}$")
@@ -60,7 +63,7 @@ def is_outglow_model(model: str) -> bool:
     return model.lower().startswith(OUTGLOW_MODELS)
 
 
-class Z2MDevices:
+class Devices:
     def __init__(self) -> None:
         self._by_ieee: dict[str, Device] = {}
         self._by_name: dict[str, str] = {}
@@ -75,11 +78,10 @@ class Z2MDevices:
         if not isinstance(data, list):
             return
         known = self._by_ieee
-        fresh: dict[str, Device] = {}
-        for item in data:
-            device = self._device(item, known)
-            if device is not None:
-                fresh[device.ieee] = device
+        self.replace([d for item in data if (d := self._device(item, known)) is not None], t)
+
+    def replace(self, devices: Iterable[Device], t: float) -> None:
+        fresh = {device.ieee: device for device in devices}
         self._by_ieee = fresh
         self._by_name = {device.name: device.ieee for device in fresh.values()}
         self.devices_seen = t
@@ -123,6 +125,9 @@ class Z2MDevices:
 
     def get(self, ieee: str) -> Device | None:
         return self._by_ieee.get(ieee)
+
+    def all(self) -> list[Device]:
+        return list(self._by_ieee.values())
 
     def bulbs(self) -> list[Device]:
         return sorted((d for d in self._by_ieee.values() if d.outglow), key=lambda d: d.ieee)
@@ -196,7 +201,7 @@ def check_value(setting: str, value: object) -> tuple[Setting, BulbValue]:
     raise OutglowError("invalid_format", f"Invalid value for {setting}")
 
 
-def effects(devices: Z2MDevices, device: Device, setting: Setting, value: BulbValue) -> list[dict[str, Any]]:
+def effects(devices: Devices, device: Device, setting: Setting, value: BulbValue) -> list[dict[str, Any]]:
     lines = devices.line_count(device)
     previous = devices.current(device, setting)
     out: list[dict[str, Any]] = []
@@ -245,15 +250,8 @@ class _Token:
 
 
 class BulbWriter:
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        base_topic: str,
-        devices: Z2MDevices,
-        record: Callable[[str, dict[str, Any]], None],
-    ) -> None:
-        self._hass = hass
-        self._base = base_topic
+    def __init__(self, hub: Hub, devices: Devices, record: Callable[[str, dict[str, Any]], None]) -> None:
+        self._hub = hub
         self._devices = devices
         self._record = record
         self._tokens: dict[str, _Token] = {}
@@ -291,7 +289,7 @@ class BulbWriter:
             raise OutglowError("token_mismatch", "The token was for another change")
         del self._tokens[token]
         previous = self._devices.current(device, typed)
-        await self._publish(f"{self._base}/{device.name}/set", {Z2M_KEYS[typed]: z2m_value(typed, checked)})
+        await self._hub.async_write(device, typed, checked)
         self._record(
             "bulb_write",
             {"ieee": device.ieee, "setting": typed, "value": checked, "previous": previous, "by": "user"},
@@ -299,7 +297,7 @@ class BulbWriter:
         return {"written": True, "t": now}
 
     async def async_set_activity_rate(self, ieee: str, rate: float, reason: str, assume: bool = True) -> None:
-        await async_publish_activity_rate(self._hass, self._base, ieee, rate)
+        await self._hub.async_activity_rate(ieee, rate)
         previous = self._devices.activity_rate(ieee)
         if assume:
             self._devices.options.setdefault(ieee, {})["motion_activity_rate"] = rate
@@ -307,9 +305,6 @@ class BulbWriter:
             "bulb_write",
             {"ieee": ieee, "setting": "activity_rate", "value": rate, "previous": previous, "by": reason},
         )
-
-    async def _publish(self, topic: str, payload: Mapping[str, Any]) -> None:
-        await mqtt.async_publish(self._hass, topic, json.dumps(payload, separators=(",", ":")))
 
 
 async def async_publish_activity_rate(hass: HomeAssistant, base: str, ieee: str, rate: float) -> None:
@@ -319,7 +314,7 @@ async def async_publish_activity_rate(hass: HomeAssistant, base: str, ieee: str,
 
 
 async def async_restore_raised(
-    devices: Z2MDevices, rates: dict[str, float], sent: set[str], publish: Callable[[str, float], Awaitable[None]]
+    devices: Devices, rates: dict[str, float], sent: set[str], publish: Callable[[str, float], Awaitable[None]]
 ) -> bool:
     if not devices.info_seen or devices.bridge_online is not True:
         return True
@@ -338,6 +333,9 @@ async def async_restore_raised(
         except HomeAssistantError as err:
             _LOGGER.warning("Could not restore the activity rate of %s (%s); trying again", ieee, err)
             return False
+        if devices.activity_rate(ieee) == rate:
+            del rates[ieee]
+            continue
         sent.add(ieee)
     return True
 

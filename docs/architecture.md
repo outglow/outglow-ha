@@ -7,7 +7,7 @@ in one home; they explain choices and are not promises.
 
 ## 0. In short
 
-The `outglow` custom integration reads the reports of Outglow bulbs from Zigbee2MQTT and turns them into **presence per
+The `outglow` custom integration reads the reports of Outglow bulbs from Zigbee2MQTT or ZHA and turns them into **presence per
 room**, plus a sidebar panel: a floor plan, a live motion map, a guided learning session for a phone, a quality screen
 with recommendations and a timeline. **The host decides, not the bulb.** The firmware is a sensitive *gate* and the
 source of activity levels per radio line; the integration does what a bulb cannot: agreement of both directions, a veto
@@ -38,7 +38,7 @@ corrections.
 - Identifying people from radio. "Who is where" is "where is motion" plus context from phones (3.6).
 - An exact position in metres. A position inside a room is only an illustration.
 - Detecting a person who keeps still. RSSI sees motion, not presence; the hold time covers the rest.
-- ZHA (D13). Changes to the firmware or the converter, which belong to the
+- Changes to the firmware, the converter or the quirk, which belong to the
   [Outglow repository](https://github.com/outglow/outglow) (section 12).
 
 ## 2. Facts the design rests on
@@ -62,11 +62,12 @@ corrections.
 
 ```
  Outglow bulbs ──802.15.4──▶ Zigbee2MQTT + outglow.mjs ──MQTT──▶ Home Assistant: `outglow` integration
+ or ──────────802.15.4──▶ ZHA ──zigpy frames──▶ zha.py ────────────│
                                                                    │
   ┌────────────────────────────────────────────────────────────────┴─────────────────────────┐
   │ custom_components/outglow                                                                │
   │  mqtt_source ──Observation──▶ ┌──────── engine (pure Python, no Home Assistant) ────────┐ │
-  │  (<base>/#, bridge/devices)   │ ingest → cfar → pairs → veto → rooms → temporal         │ │
+  │  or zha (ZhaHub, 3.3.1)       │ ingest → cfar → pairs → veto → rooms → temporal         │ │
   │  context (person, light, ────▶ learn (labels) · calibrate (false alarm budget)          │ │
   │   context.user_id)            │ quality · recommendations                               │ │
   │                               └──────────────┬─────────────────────────┬────────────────┘ │
@@ -108,6 +109,27 @@ would lose the receive time of each message.
 
 Zigbee2MQTT's `output: attribute` (without JSON) is not supported: a repair explains how to change it. Bulbs are mapped
 to their `light.*` entities and areas through the device registry; a room of the plan can be bound to an area.
+
+#### 3.3.1 ZHA
+
+With `hub: zha` the same coordinator runs on `zha.ZhaHub` instead of the MQTT source; both fill one device table in
+Zigbee2MQTT's state shape (`motion_links`, `motion_probes`, `state`…), so the engine, entities, panel and sessions do
+not know which hub it is.
+
+- **Devices** come from `get_zha_gateway(hass).devices` every 5 s (from the first tick): an Outglow model, `0xFC5E` on
+  endpoint 1 for motion sensing, `available` from ZHA, the name from the device registry. ZHA not running is a
+  `zha_offline` repair and the `degraded` status.
+- **Reports**: a listener on zigpy's application controller gets every frame (`handle_message`) and keeps those of
+  Outglow bulbs from endpoint 1: `0xFC5E` (manufacturer `0x1141`), Occupancy, On/Off, Level and Color Temperature.
+  `zcl.py` decodes Report Attributes and Read Attributes Response frames; `0x0002`, `0x0005`, `0xFF47` and `0xFF46`
+  are merged into `motion_links` as `outglow.mjs` does, the neighbour's network address resolved through zigpy.
+  The bulbs send these reports to the coordinator without a binding, so ZHA needs no configuration and no quirk.
+- **Reads**: when a bulb is first seen or comes back: light state, the settings, occupancy and the links (seven frames);
+  the links again every 30 minutes while motion sensing is on; the settings again after every write, because a
+  sensitivity turns the automatic calibration off in the bulb.
+- **Writes** go out as Write Attributes; a refused status or no answer is an error of the action. The activity rate is
+  not stored by the bulb, so with ZHA it is lost when the bulb loses power (Zigbee2MQTT writes its device option
+  again). Rates left by a removed entry are kept under `#zha` and restored through ZHA like those of a base topic.
 
 ### 3.4 Entities
 
@@ -177,13 +199,16 @@ A write to a bulb is two steps: `outglow/bulb/write_preview` returns the effects
 
 ### 3.9 Config flow and options
 
-1. **Zigbee2MQTT**: the base topic. The flow waits a few seconds for `bridge/info` and `bridge/devices` and says how
-   many Outglow bulbs it found, in how many motion sensing is on and in how many activity reports are on. Without
-   the MQTT integration it aborts with an explanation.
-2. It explains that without `motion_activity_rate` > 0 the host only sees motion bits, and that motion tracking shows
-   who moves where. It does not change the option (D7).
+1. **The hub** (D13): a menu when both MQTT and ZHA have config entries, otherwise the one there is; without either it
+   aborts with an explanation. The entry stores `hub` (`z2m` or `zha`; an entry without it is `z2m`).
+2. **Zigbee2MQTT**: the base topic. The flow waits a few seconds for `bridge/info` and `bridge/devices` and says how
+   many Outglow bulbs it found, in how many motion sensing is on and in how many activity reports are on.
+   **ZHA**: it aborts while ZHA is not running, otherwise reads `0x0001` and `0x0007` of every Outglow bulb (one frame
+   each, 3 s for all) and shows the same counts.
+3. It explains that without activity reports the host only sees motion bits, and that motion tracking shows who moves
+   where. It does not change the rate (D7).
 
-Options: log level. The base topic is fixed per entry; everything else (tick, people, retention, learning) is in the
+Options: log level. The hub and the base topic are fixed per entry; everything else (tick, people, retention, learning) is in the
 panel's settings (`Settings.global`, one source for the engine and the panel). Repairs: missing converter, `output:
 attribute`, a sensing bulb without activity reports for a day, bridge offline, plan missing or incomplete, a room
 without coverage, recommendations from 5.9, rates not restored after a session (or still waiting for Zigbee2MQTT to
@@ -335,8 +360,9 @@ becomes labels. `outglow.export_recording` writes format 2.
 
 Per direction d = (rx ← tx):
 
-1. **Level source.** Only levels from `lineActivity` (`0xFF47`). Until the converter tells them apart (D2), a message
-   is `activity` when it arrives in a stream (the previous one from this rx came at most `1.5 / rate` s before, or the
+1. **Level source.** Only levels from `lineActivity` (`0xFF47`). With ZHA the frame says which attribute it carries
+   (3.3.1): a `0xFF47` report is `activity`, a read of `0x0002` is `lines`, anything else `unknown`. From Zigbee2MQTT,
+   until the converter tells them apart (D2), a message is `activity` when it arrives in a stream (the previous one from this rx came at most `1.5 / rate` s before, or the
    next one comes within that), otherwise `unknown` (a single message after a refresh or an announcement), which
    updates signal and noise but not the level.
 2. **Gate.** `open` from the first `activity` message; `closed` after 1.5 s (+ 1/rate) without one; `offline` from
@@ -583,7 +609,7 @@ beat B1 on false alarms and entry detection, `rules` stays the default (it is to
 
 ## 9. Safety, privacy, limits
 
-**Writes.** The integration sends to Zigbee2MQTT only:
+**Writes.** With Zigbee2MQTT the integration sends only:
 
 1. `<base>/<name>/set` with a motion setting (sensing, sensitivity, probes, automatic calibration, self-tuning,
    calibrate), only through `outglow/bulb/write` with a token from `outglow/bulb/write_preview`, or through
@@ -592,7 +618,9 @@ beat B1 on false alarms and entry detection, `rules` stays the default (it is to
 2. `<base>/bridge/request/device/options` with `motion_activity_rate`, only in the wizard after explicit consent, and
    the restore of the previous value.
 
-Nothing else; an integration test collects every MQTT publish and fails on any other. Light control by the
+Nothing else; an integration test collects every MQTT publish and fails on any other. With ZHA the same two kinds
+of change are Write Attributes of `0xFC5E` (`0x0000`, `0x0001`, `0x0003`, `0x0004`, `0x0006`; `0x0007` for the rate)
+under the same tokens and consent; everything else it sends is Read Attributes (3.3.1). Light control by the
 integration (`auto_light`) is not implemented (D5).
 
 **Radio.** Activity reports are Zigbee frames to the coordinator (2/s per bulb with an open gate); recommendations that
@@ -648,4 +676,4 @@ experimental.
 | D10 | No phone accelerometer in the wizard | — |
 | D11 | Panel and every command **for administrators only** | Panel registered with `require_admin`; every WebSocket command requires an admin |
 | D12 | Own Lit components on Home Assistant's theme variables; only `ha-card` and `ha-icon` from Home Assistant | No other `ha-*` |
-| D13 | No ZHA | — |
+| D13 | ZHA beside Zigbee2MQTT, as a second source behind the same device table (3.3.1); one hub per entry | The ZHA source parses the bulbs' ZCL frames itself, so it needs neither the quirk nor zigpy's cluster definitions; it uses `get_zha_gateway` and zigpy's `handle_message` listener, which may change with ZHA |

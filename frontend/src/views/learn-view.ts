@@ -80,6 +80,8 @@ export const tw = strings(
     consent: "Raise activity reports to 4/s for this session",
     consent_hint:
       "Writes a Zigbee2MQTT device option on every bulb. It goes back to the previous value when the session ends, or after 30 minutes.",
+    consent_hint_zha:
+      "Writes the activity report rate to every bulb through ZHA. It goes back to the previous value when the session ends, or after 30 minutes.",
     proposal: "What you teach is kept as a proposal. Detection does not change until you apply it at the end.",
     start: "Start learning",
     starting: "Starting…",
@@ -226,6 +228,8 @@ export const tw = strings(
     consent: "Podnieś raporty aktywności do 4/s na czas sesji",
     consent_hint:
       "Zapisuje opcję urządzenia Zigbee2MQTT w każdej żarówce. Wróci do poprzedniej wartości po zakończeniu sesji albo po 30 minutach.",
+    consent_hint_zha:
+      "Zapisuje przez ZHA częstotliwość raportów aktywności w każdej żarówce. Wróci do poprzedniej wartości po zakończeniu sesji albo po 30 minutach.",
     proposal: "To, czego nauczysz, zostaje propozycją. Wykrywanie zmieni się dopiero, gdy na końcu ją zastosujesz.",
     start: "Zacznij naukę",
     starting: "Uruchamianie…",
@@ -1762,7 +1766,7 @@ export class OutglowLearnView extends ViewBase {
                   .checked=${this._consent}
                   @change=${(e: Event) => (this._consent = (e.target as HTMLInputElement).checked)}
                 />
-                <span>${tw(loc, "consent")}<small>${tw(loc, "consent_hint")}</small></span>
+                <span>${tw(loc, "consent")}<small>${tw(loc, this.info?.hub === "zha" ? "consent_hint_zha" : "consent_hint")}</small></span>
               </label>
               <div class="notice info">${icon(mdiInformation, 20)}<span>${tw(loc, "proposal")}</span></div>
             </div>
