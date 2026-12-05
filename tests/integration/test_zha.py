@@ -198,6 +198,8 @@ def test_zcl_parses_the_firmware_frames_and_builds_requests() -> None:
     assert zcl.parse(bytes([0x18, 1, zcl.REPORT, 0, 0, 0x41, 0xFF])) == zcl.Frame(1, zcl.REPORT, None, {0: None})
     assert zcl.parse(bytes([0x18, 1, zcl.REPORT, 0, 0, 0x41, 5, 1])) == zcl.Frame(1, zcl.REPORT, None, {})
     assert zcl.parse(bytes([0x19, 1, 0x01])) is None
+    assert zcl.parse(bytes([0x00, 1, zcl.REPORT, 0, 0, 0x10, 1])) is None
+    assert zcl.parse(bytes([0x18, 1, zcl.READ_RSP, 0, 0, 0])) == zcl.Frame(1, zcl.READ_RSP, None, {})
     assert zcl.parse(bytes([0x18, 1, zcl.READ])) is None
     assert zcl.parse(bytes([0x1C, 0x41])) is None
     assert zcl.read_frame(7, [0x0002], zcl.MANUFACTURER) == bytes([0x04, 0x41, 0x11, 7, 0x00, 0x02, 0x00])
@@ -365,6 +367,7 @@ async def test_config_flow_finds_the_bulbs_in_zha(hass: HomeAssistant, fake: Fak
     assert result["description_placeholders"] == {"bulbs": "2", "sensing": "2", "reporting": "1"}
     assert fake.app.listeners == []
     assert fake.a.writes() == []
+    assert [len(bulb.sent) for bulb in (fake.a, fake.b, fake.plug)] == [1, 1, 0]
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_HUB: HUB_ZHA}
@@ -402,3 +405,28 @@ async def test_rates_left_by_a_removed_zha_entry_are_restored_through_zha(hass: 
     assert not await leftover.async_keep(hass, LEFTOVER_ZHA, {A: 0.0})
     fake.up = True
     await leftover.async_forget(hass, LEFTOVER_ZHA)
+
+
+async def test_zha_names_stay_apart_and_a_restarted_or_new_neighbour_is_read(
+    hass: HomeAssistant, fake: FakeZha, clock: Clock
+) -> None:
+    fake.zdevs[A].name = fake.zdevs[B].name = "Outglow outglow-tw"
+    _entry, c = await _setup(hass, clock)
+    assert [d.name for d in c.devices.bulbs()] == ["Outglow outglow-tw (0001)", "Outglow outglow-tw (0002)"]
+    sent = len(fake.a.sent)
+    for listener in fake.app.listeners:
+        listener.handle_message(fake.a, 0x0000, 0x0013, 0, 0, bytes(12))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake.a.sent) == sent + 7
+    sent = len(fake.a.sent)
+    fake.app.deliver(fake.a, zcl.ON_OFF, bytes([0x1C, 0x41, 0x11, 1, zcl.REPORT, 0, 0, 0x10, 0]))
+    assert c.devices.get(A).state["state"] == "ON"  # type: ignore[union-attr]
+    NWK["0x0000000000000003"] = 0x1003
+    fake.a.lines(line(B, -60, 3, 0), line("0x0000000000000003", -70, 1, 1))
+    for seq in (50, 51):
+        fake.app.deliver(fake.a, zcl.SENSE, activity_report(seq, {"0x0000000000000003": 9}, 0x0002))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert [cluster for cluster, _ in fake.a.sent[sent:]] == [zcl.SENSE, zcl.SENSE]
+    links = c.devices.get(A).state["motion_links"]  # type: ignore[union-attr]
+    assert [link["address"] for link in links] == ["0x1002", "0x1003"]
+    del NWK["0x0000000000000003"]

@@ -369,7 +369,7 @@
     },
     "rates_not_restored_zha": {
       "title": "Nie przywrócono częstości raportów",
-      "description": "Outglow usunięto albo wyłączono, zanim przywróciło częstość raportów {count} żarówek, więc mogą nadal raportować z częstością podniesioną na sesję: {bulbs}. Home Assistant przywraca każdą z nich przez ZHA, gdy odpowie, i tylko jeśli nadal ma częstość podniesioną (zmienionej ręcznie nie rusza). Nieudana próba jest ponawiana coraz rzadziej, teraz co {retry} min, najrzadziej co 30 min. Wyłączenie i włączenie żarówki też to kończy: po utracie zasilania żarówka zapomina tę częstość."
+      "description": "Outglow usunięto albo wyłączono, zanim przywróciło częstość raportów {count} żarówek, więc mogą nadal raportować z częstością podniesioną na sesję: {bulbs}. Home Assistant przywraca każdą z nich przez ZHA, gdy odpowie, i tylko jeśli nadal ma częstość podniesioną (zmienionej ręcznie nie rusza). Nieudana próba jest ponawiana coraz rzadziej, teraz co {retry} min, najrzadziej co 30 min. Po restarcie dodaj albo włącz Outglow ponownie (przywróci je przy starcie). Wyłączenie i włączenie żarówki też to kończy: po utracie zasilania żarówka zapomina tę częstość."
     }
   }
 }

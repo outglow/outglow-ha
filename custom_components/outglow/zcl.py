@@ -109,7 +109,7 @@ def parse(data: bytes) -> Frame | None:
     if len(data) < 3:
         return None
     control = data[0]
-    if control & 0x03 != 0:
+    if control & 0x03 != 0 or not control & 0x08:
         return None
     at = 1
     manufacturer = None
@@ -131,6 +131,8 @@ def parse(data: bytes) -> Frame | None:
             at += 1
             if status != 0:
                 continue
+            if at >= len(data):
+                break
         kind = data[at]
         decoded = _value(data, at + 1, kind)
         if decoded is None:
@@ -203,3 +205,13 @@ def merge_links(
             if isinstance(slot, int):
                 link["motion"] = bool(state & (1 << slot))
     return [by[a] for a in sorted(by)]
+
+
+def unknown_links(links: Sequence[Mapping[str, Any]], values: Mapping[int, Any]) -> bool:
+    activity = values.get(A_LINE_ACTIVITY)
+    if not isinstance(activity, bytes):
+        return False
+    known = {str(link.get("address")) for link in links}
+    return any(
+        f"0x{int.from_bytes(activity[o : o + 2], 'little'):04x}" not in known for o in range(0, len(activity) - 2, 3)
+    )

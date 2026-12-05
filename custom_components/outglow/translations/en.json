@@ -369,7 +369,7 @@
     },
     "rates_not_restored_zha": {
       "title": "Activity rates not restored",
-      "description": "Outglow was removed or disabled before it could restore the activity rate of {count} bulbs, so they may still report at the raised session rate: {bulbs}. Home Assistant restores each of them through ZHA once it answers, and only while it is still at the raised rate (a rate you changed is left as it is). A failed attempt is repeated less often each time, now every {retry} min, at most every 30 min. Switching a bulb off and on also ends it: a bulb forgets the rate when it loses power."
+      "description": "Outglow was removed or disabled before it could restore the activity rate of {count} bulbs, so they may still report at the raised session rate: {bulbs}. Home Assistant restores each of them through ZHA once it answers, and only while it is still at the raised rate (a rate you changed is left as it is). A failed attempt is repeated less often each time, now every {retry} min, at most every 30 min. After a restart, add or enable Outglow again (it restores them at start). Switching a bulb off and on also ends it: a bulb forgets the rate when it loses power."
     }
   }
 }

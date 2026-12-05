@@ -1,8 +1,10 @@
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import math
 import time
+from collections import Counter
 from collections.abc import Callable, Coroutine, Iterable
 from datetime import timedelta
 from typing import Any
@@ -31,6 +33,9 @@ _LOGGER = logging.getLogger(__name__)
 DOMAIN_ZHA = "zha"
 SCAN_S = 5.0
 LINES_READ_S = 1800.0
+NEW_LINK_READ_S = 60.0
+ZDO_PROFILE = 0x0000
+DEVICE_ANNOUNCE = 0x0013
 ACTIVITY_MAX = 5
 WATCHED = frozenset({zcl.ON_OFF, zcl.LEVEL, zcl.COLOR, zcl.OCCUPANCY, zcl.SENSE})
 LINK_ATTRS = (zcl.A_LINES, zcl.A_LINE_SENSITIVITY, zcl.A_LINE_ACTIVITY, zcl.A_LINE_STATE)
@@ -140,6 +145,7 @@ class ZhaHub:
         self._next_scan = -math.inf
         self._unsubs: list[CALLBACK_TYPE] = []
         self._reading: set[str] = set()
+        self._link_read: dict[str, float] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def async_start(self) -> None:
@@ -183,7 +189,7 @@ class ZhaHub:
                 return str(entry.name_by_user or entry.name)
         return str(getattr(zdev, "name", None) or ieee)
 
-    def scan(self, t: float) -> None:
+    def scan(self, t: float, read: bool = True) -> None:
         self._next_scan = t + SCAN_S
         found = self._gateway()
         online = found is not None
@@ -217,6 +223,9 @@ class ZhaHub:
                 )
             )
             zigpy[ieee] = zig
+        fresh.sort(key=lambda d: d.ieee)
+        names = Counter(d.name for d in fresh)
+        fresh = [dataclasses.replace(d, name=f"{d.name} ({d.ieee[-4:]})") if names[d.name] > 1 else d for d in fresh]
         self._zigpy = zigpy
         before = {d.ieee: d for d in self.devices.all()}
         shape = [(d.ieee, d.name, d.model, d.outglow, d.sensing_capable) for d in fresh]
@@ -228,7 +237,7 @@ class ZhaHub:
             old_device = before.get(device.ieee)
             if old_device is not None and old_device.available != device.available:
                 self._sink.availability_changed(device.ieee, device.available)
-            if device.outglow and device.available and (old_device is None or not old_device.available):
+            if read and device.outglow and device.available and (old_device is None or not old_device.available):
                 self._read_later(device.ieee, settings=True)
 
     def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> None:
@@ -319,22 +328,26 @@ class ZhaHub:
             return None
 
     def handle_message(self, sender: Any, profile: int, cluster: int, src_ep: int, dst_ep: int, message: bytes) -> None:
-        if profile != zcl.PROFILE_HA or src_ep != 1 or cluster not in WATCHED:
-            return
         ieee = ieee_of(getattr(sender, "ieee", None))
         device = self.devices.get(ieee) if ieee else None
         if device is None or not device.outglow:
             return
+        if profile == ZDO_PROFILE and cluster == DEVICE_ANNOUNCE:
+            self._read_later(device.ieee, settings=True)
+            return
+        if profile != zcl.PROFILE_HA or src_ep != 1 or cluster not in WATCHED:
+            return
         frame = zcl.parse(bytes(message))
         if frame is None or not frame.values:
             return
-        if cluster == zcl.SENSE and frame.manufacturer not in (None, zcl.MANUFACTURER):
+        if frame.manufacturer not in ((None, zcl.MANUFACTURER) if cluster == zcl.SENSE else (None,)):
             return
         self._apply(device, cluster, frame)
 
     def _apply(self, device: Device, cluster: int, frame: zcl.Frame) -> None:
         values = frame.values
         update: dict[str, Any] = {}
+        new_link = False
         source: Source = "unknown"
         match cluster:
             case zcl.SENSE:
@@ -348,6 +361,7 @@ class ZhaHub:
                     update["motion_links"] = zcl.merge_links(
                         known if isinstance(known, list) else [], values, self._neighbour
                     )
+                    new_link = zcl.unknown_links(update["motion_links"], values)
                     if zcl.A_LINE_ACTIVITY in values:
                         source = "activity"
                     elif zcl.A_LINES in values and frame.command == zcl.READ_RSP:
@@ -362,11 +376,20 @@ class ZhaHub:
                 update["color_temp"] = values[zcl.A_COLOR_TEMP]
         self.messages += 1
         self.devices.update_state(device.ieee, update)
+        if new_link:
+            self._links_changed(device.ieee)
         if not any(key in update for key in OBSERVED):
             return
         obs = parse_observation(self._clock(), device.ieee, device.state)
         if obs is not None:
             self._sink.observe(with_source(obs, source))
+
+    def _links_changed(self, ieee: str) -> None:
+        t = self._clock()
+        if t - self._link_read.get(ieee, -math.inf) < NEW_LINK_READ_S:
+            return
+        self._link_read[ieee] = t
+        self._read_later(ieee, settings=False)
 
     async def async_read_rates(self, ieees: Iterable[str]) -> None:
         for ieee in ieees:
@@ -381,7 +404,7 @@ class ZhaHub:
 
 async def async_probe(hass: HomeAssistant, wait: float) -> dict[str, str]:
     hub = ZhaHub(hass, Devices(), _Quiet(), time.time)
-    hub.scan(time.time())
+    hub.scan(time.time(), read=False)
     bulbs = hub.devices.bulbs()
     try:
         async with asyncio.timeout(wait):
@@ -403,7 +426,7 @@ async def async_probe(hass: HomeAssistant, wait: float) -> dict[str, str]:
 
 async def async_restore_left(hass: HomeAssistant, rates: dict[str, float]) -> bool:
     hub = ZhaHub(hass, Devices(), _Quiet(), time.time)
-    hub.scan(time.time())
+    hub.scan(time.time(), read=False)
     try:
         if not hub.devices.bridge_online:
             return False
