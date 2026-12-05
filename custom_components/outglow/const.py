@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "outglow"
-VERSION: Final = "0.1.2"
+VERSION: Final = "0.2.0"
 
 CONF_BASE_TOPIC: Final = "base_topic"
 CONF_HUB: Final = "hub"
